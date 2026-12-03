@@ -752,21 +752,12 @@ def test_scheduler_claims_once_and_dispatches_when_due(client, monkeypatch):
     monkeypatch.setattr(scheduler, "dispatch", lambda job, config: calls.append(job["name"]) or 204)
     live_app.config.update(GITHUB_DISPATCH_TOKEN="x", SCHEDULE_STORIES="19:00", SCHEDULE_NEWSLETTER="20:00")
     tz = ZoneInfo(live_app.config["SCHEDULE_TZ"])
-    assert scheduler.tick(live_app, datetime(2026, 9, 12, 13, 1, tzinfo=tz)) == []       # no SSW token: that job is off
-    live_app.config.update(SSW_DISPATCH_TOKEN="y", SCHEDULE_SSW="13:00")
-    assert scheduler.tick(live_app, datetime(2026, 9, 12, 13, 2, tzinfo=tz)) == ["ssw"]  # the other repo's workflow
-    monkeypatch.setattr(scheduler, "dispatch", lambda job, config: 404)                  # token cannot reach that repo
-    assert scheduler.tick(live_app, datetime(2026, 9, 11, 13, 2, tzinfo=tz)) == []
-    assert scheduler.tick(live_app, datetime(2026, 9, 11, 13, 3, tzinfo=tz)) == []
-    with live_app.app_context():
-        assert scheduler.status(live_app)["recent"]["dispatch:ssw:2026-09-11"].startswith("refused 404")
-    monkeypatch.setattr(scheduler, "dispatch", lambda job, config: calls.append(job["name"]) or 204)
     assert scheduler.tick(live_app, datetime(2026, 9, 12, 18, 59, tzinfo=tz)) == []      # not yet due
     assert scheduler.tick(live_app, datetime(2026, 9, 12, 19, 0, 30, tzinfo=tz)) == ["stories"]
     assert scheduler.tick(live_app, datetime(2026, 9, 12, 19, 5, tzinfo=tz)) == []       # already claimed today
     assert scheduler.tick(live_app, datetime(2026, 9, 12, 20, 1, tzinfo=tz)) == ["newsletter"]
     assert scheduler.tick(live_app, datetime(2026, 9, 12, 23, 30, tzinfo=tz)) == []      # past the catch-up window
-    assert calls == ["ssw", "stories", "newsletter"]
+    assert calls == ["stories", "newsletter"]
     with live_app.app_context():
         st = scheduler.status(live_app)
     assert st["enabled"] and "dispatch:stories:2026-09-12" in st["recent"]

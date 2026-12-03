@@ -32,11 +32,6 @@ JOBS = [
      "inputs": {"count": "5", "status": "published", "guard": "true"}, "needs": "GITHUB_DISPATCH_TOKEN"},
     {"name": "newsletter", "workflow": "newsletter.yml", "setting": "SCHEDULE_NEWSLETTER",
      "inputs": {"edition": "daily", "guard": "true"}, "needs": "GITHUB_DISPATCH_TOKEN"},
-    # Senior Save Wave's daily articles + email live in another repo; its workflow writes for the Pacific
-    # date 12 hours ahead, so a 13:00 dispatch prepares tomorrow's issue. GitHub's cron dropped most of
-    # its runs too (2026-11-30, 2026-12-02).
-    {"name": "ssw", "workflow": "write-articles.yml", "repo": "itaoue/senior_benefits_signup", "setting": "SCHEDULE_SSW",
-     "inputs": {}, "needs": "SSW_DISPATCH_TOKEN"},
     {"name": "everflow", "run": "everflow_sync", "setting": "SCHEDULE_EVERFLOW", "needs": "EVERFLOW_API_KEY"},
 ]
 
@@ -70,12 +65,6 @@ def release(job, day):
 
 
 def dispatch(job, config):
-    if job.get("repo"):  # another site's workflow: its own repo and token, and none of this repo's inputs
-        url = f"https://api.github.com/repos/{job['repo']}/actions/workflows/{job['workflow']}/dispatches"
-        r = requests.post(url, json={"ref": "main", "inputs": job["inputs"]}, timeout=30,
-                          headers={"Authorization": f"Bearer {config[job['needs']]}",
-                                   "Accept": "application/vnd.github+json", "User-Agent": "patriot-daily-alerts"})
-        return r.status_code
     url = f"https://api.github.com/repos/{config['GITHUB_REPO']}/actions/workflows/{job['workflow']}/dispatches"
     # the workflows' guards count stories from the batch time, so they must follow SCHEDULE_STORIES, not a fixed 19:00
     inputs = {**job["inputs"], "batch_time": config.get("SCHEDULE_STORIES") or "19:00", "batch_tz": config["SCHEDULE_TZ"]}
@@ -130,11 +119,6 @@ def tick(app, now=None):
                 db.session.commit()
                 log.info("scheduler: dispatched %s (%s)", job["name"], job["workflow"])
                 fired.append(job["name"])
-            elif job.get("repo") and status in (401, 403, 404):
-                # the token cannot reach that repo: retrying every minute would not help, so keep the claim
-                db.session.get(Setting, f"dispatch:{job['name']}:{day}").value = f"refused {status} {now.isoformat()}"
-                db.session.commit()
-                log.warning("scheduler: GitHub refused %s with %s; check the token's access to %s", job["name"], status, job["repo"])
             else:
                 log.warning("scheduler: GitHub returned %s for %s; will retry", status, job["name"])
                 release(job, day)

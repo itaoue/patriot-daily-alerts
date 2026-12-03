@@ -55,10 +55,6 @@ class Config:
     SCHEDULE_TZ = os.environ.get("SCHEDULE_TZ", "America/Los_Angeles")
     SCHEDULE_STORIES = os.environ.get("SCHEDULE_STORIES", "19:00")      # 5 stories, published
     SCHEDULE_NEWSLETTER = os.environ.get("SCHEDULE_NEWSLETTER", "20:00")  # daily issue -> BigMailer draft
-    # Senior Save Wave's daily workflow (repo itaoue/senior_benefits_signup) is dispatched from here too. The
-    # token needs Actions: read and write on THAT repo; by default the main token is tried.
-    SSW_DISPATCH_TOKEN = os.environ.get("SSW_DISPATCH_TOKEN", "") or GITHUB_DISPATCH_TOKEN
-    SCHEDULE_SSW = os.environ.get("SCHEDULE_SSW", "13:00")  # writes tomorrow's articles + email draft
 
     POSTS_PER_PAGE = 12
     # editor notifications (new comments, contact messages): set NOTIFY_EMAIL plus RESEND_API_KEY or SMTP_*
