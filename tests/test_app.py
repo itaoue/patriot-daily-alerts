@@ -847,3 +847,68 @@ def test_cloud_scanners_get_no_votes_no_redirect_no_ga(client):
     client.get(f"/poll/{poll.id}/vote/0/", headers=scanner)
     assert PollVote.query.filter_by(poll_id=poll.id).count() == 0
     current_app.config["GA_MEASUREMENT_ID"] = ""
+
+
+def _push_newsletter():
+    import importlib.util
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parent.parent / "tools" / "push_newsletter.py"
+    spec = importlib.util.spec_from_file_location("push_newsletter", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_newsletter_send_time_is_the_next_0610_new_york():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    pn, tz, pt = _push_newsletter(), ZoneInfo("America/New_York"), ZoneInfo("America/Los_Angeles")
+    # the nightly build (18:45 Pacific) goes out the next morning at 06:10 New York = 03:10 Pacific
+    nightly = pn.next_send_time("06:10", datetime(2026, 12, 6, 18, 45, tzinfo=pt))
+    assert nightly == datetime(2026, 12, 7, 6, 10, tzinfo=tz) == datetime(2026, 12, 7, 3, 10, tzinfo=pt)
+    # an early-morning build still makes the same morning, unless the time is too close
+    assert pn.next_send_time("06:10", datetime(2026, 12, 7, 1, 0, tzinfo=tz)) == datetime(2026, 12, 7, 6, 10, tzinfo=tz)
+    assert pn.next_send_time("06:10", datetime(2026, 12, 7, 6, 0, tzinfo=tz)) == datetime(2026, 12, 8, 6, 10, tzinfo=tz)
+    # a UTC clock (GitHub's runner) and a DST change both keep 06:10 on the New York wall clock
+    assert pn.next_send_time("06:10", datetime(2026, 12, 7, 2, 45, tzinfo=ZoneInfo("UTC"))) == datetime(2026, 12, 7, 6, 10, tzinfo=tz)
+    spring = pn.next_send_time("06:10", datetime(2027, 3, 13, 18, 45, tzinfo=tz))
+    assert (spring.hour, spring.minute, spring.day) == (6, 10, 14)
+
+
+def test_newsletter_segment_default_and_schedule_guards(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    pn = _push_newsletter()
+    monkeypatch.setenv("BIGMAILER_API_KEY", "k")
+    monkeypatch.delenv("BIGMAILER_SEGMENT_ID", raising=False)
+    assert pn.segment_id() == pn.DEFAULT_SEGMENT
+    monkeypatch.setenv("BIGMAILER_SEGMENT_ID", "none")
+    assert pn.segment_id() is None
+
+    when = datetime(2026, 12, 7, 6, 10, tzinfo=ZoneInfo("America/Los_Angeles"))
+    state, posts = {"segment_id": pn.DEFAULT_SEGMENT, "status": "draft"}, []
+
+    class R:
+        status_code, text = 200, ""
+
+        def json(self):
+            return dict(state)
+
+    def post(url, headers=None, json=None, timeout=None):
+        posts.append(json)
+        state.update(json)
+        if json.get("ready"):
+            state["status"] = "pending"
+        return R()
+
+    monkeypatch.setattr(pn.requests, "post", post)
+    monkeypatch.setattr(pn.requests, "get", lambda url, headers=None, timeout=None: R())
+    pn.schedule("b", "c", when, pn.DEFAULT_SEGMENT)
+    assert posts == [{"scheduled_for": int(when.timestamp())}, {"ready": True}]   # time first: "ready" alone sends now
+
+    # a campaign that lost its segment would go to every contact: it must stay a draft
+    state.update(segment_id=None, status="draft")
+    posts.clear()
+    with pytest.raises(SystemExit):
+        pn.schedule("b", "c", when, pn.DEFAULT_SEGMENT)
+    assert {"ready": True} not in posts

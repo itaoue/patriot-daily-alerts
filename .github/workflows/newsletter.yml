@@ -19,6 +19,9 @@ on:
       ready:
         description: "true = mark the BigMailer campaign ready to send; false = leave as draft"
         default: "false"
+      send_at:
+        description: "HH:MM New York time to schedule the send for (next occurrence) and mark it ready; blank = 06:10 for the site scheduler's runs (guard=true), no schedule for manual runs; 'none' = never schedule"
+        default: ""
       push:
         description: "false = build only (preview the subject line in the log), no BigMailer campaign"
         default: "true"
@@ -48,6 +51,7 @@ jobs:
       BIGMAILER_API_KEY: ${{ secrets.BIGMAILER_API_KEY }}
       BIGMAILER_BRAND_ID: ${{ secrets.BIGMAILER_BRAND_ID }}
       BIGMAILER_LIST_ID: ${{ secrets.BIGMAILER_LIST_ID }}
+      BIGMAILER_SEGMENT_ID: ${{ vars.BIGMAILER_SEGMENT_ID }}   # blank = the "30/60/10 Added" segment (push_newsletter.py)
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # for the daily poll question
       EDITOR_MODEL: ${{ vars.EDITOR_MODEL || 'claude-sonnet-5-5' }}
     steps:
@@ -89,4 +93,8 @@ jobs:
         if: env.BIGMAILER_API_KEY != '' && github.event.inputs.push != 'false' && steps.build.outputs.skip != 'true'
         run: |
           READY="${{ github.event.inputs.ready }}"
-          python tools/push_newsletter.py "${{ steps.build.outputs.campaign }}" $([ "$READY" = "true" ] && echo --ready)
+          SEND_AT="${{ github.event.inputs.send_at }}"
+          # the site scheduler's nightly issue goes out at 06:10 New York time the next morning (03:10 Pacific); manual runs stay drafts unless asked
+          if [ -z "$SEND_AT" ] && [ "${{ github.event.inputs.guard }}" = "true" ]; then SEND_AT="06:10"; fi
+          [ "$SEND_AT" = "none" ] && SEND_AT=""
+          python tools/push_newsletter.py "${{ steps.build.outputs.campaign }}" $([ "$READY" = "true" ] && echo --ready) ${SEND_AT:+--send-at "$SEND_AT"}
