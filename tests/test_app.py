@@ -548,7 +548,7 @@ def test_newsletter_sponsor_slots_rotate():
         story = nl.story_block({"url": "/some-story/", "title": "T", "image_url": ""}, "2026-09-21-daily")
         assert "/some-story/?utm_source=newsletter&utm_medium=email&utm_campaign=2026-09-21-daily&utm_content=comment#comments" in story
         html = nl.sponsor_block(banners[1], "mid", "2026-09-21-daily")
-        assert "SPONSORED" in html and "?o=1&amp;sub1=pda&amp;sub2=2026-09-21-daily&amp;sub3=mid&amp;sub4=b" in html
+        assert "SPONSORED" in html and "?o=1&amp;sub1=pda&amp;sub2=2026-09-21-daily&amp;sub3=mid&amp;sub4=b&amp;sub5=*|LEAD_SOURCE|*" in html
         assert f'{nl.SITE}/static/img/sponsors/b.jpg' in html
         nl.CONFIG["sponsors"]["enabled"] = False
         assert nl.pick_sponsors(dt.datetime(2026, 9, 21)) == {}

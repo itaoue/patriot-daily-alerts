@@ -131,13 +131,23 @@ def pick_sponsors(date_et):
     return {k: picked[k] for k in cfg.get("slots", ["top", "mid"]) if k in picked}
 
 
+# BigMailer fills this in per contact from the "Lead Source" field: ab08 / ab10 for the Audience Bridge co-reg
+# leads, empty for everyone else. It rides along on every sponsor link so revenue can be split by lead source.
+SOURCE_TAG = "*|LEAD_SOURCE|*"
+
+
 def sponsor_url(b, slot, campaign):
     """Everflow reads sub1..sub5 from the tracking link: sub1 is always the source (pda), then issue, slot and creative,
-    so the network report splits by all three."""
+    so the network report splits by all three; sub5 carries the contact's lead source. The partner's tracker
+    (click.php) gets it as t3, HasOffers as aff_sub5."""
     u = b["url"].replace("{campaign}", campaign).replace("{slot}", slot).replace("{banner}", b.get("name", ""))
+    if "click.php" in u:
+        return u if "t3=" in u else f"{u}&t3={SOURCE_TAG}"
+    if "aff_sub=" in u:
+        return u if "aff_sub5=" in u else f"{u}&aff_sub5={SOURCE_TAG}"
     if "{" in b["url"] or "sub1=" in u:
         return u
-    return f"{u}{'&' if '?' in u else '?'}sub1=pda&sub2={campaign}&sub3={slot}&sub4={b.get('name', '')}"
+    return f"{u}{'&' if '?' in u else '?'}sub1=pda&sub2={campaign}&sub3={slot}&sub4={b.get('name', '')}&sub5={SOURCE_TAG}"
 
 
 def sponsor_block(b, slot, campaign):
